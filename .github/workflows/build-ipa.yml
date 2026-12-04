@@ -1,0 +1,48 @@
+name: Build AppCraft Studio IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    name: Compile & Package Unsigned IPA
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode Project
+        run: xcodegen generate
+
+      - name: Build Release App (Unsigned)
+        run: |
+          xcodebuild \
+            -project AppCraftStudio.xcodeproj \
+            -scheme AppCraftStudio \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath DerivedData \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES
+
+      - name: Package IPA
+        run: |
+          mkdir -p build_ipa/Payload
+          cp -r DerivedData/Build/Products/Release-iphoneos/AppCraftStudio.app build_ipa/Payload/
+          cd build_ipa
+          zip -qr ../AppCraftStudio.ipa Payload
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AppCraftStudio-IPA
+          path: AppCraftStudio.ipa
+          retention-days: 30
