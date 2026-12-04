@@ -5,29 +5,44 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-ios:
     name: Compile & Package Unsigned IPA
     runs-on: macos-latest
+    timeout-minutes: 25
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Generate Xcode Project
-        run: xcodegen generate
+      - name: Locate Project & Generate Xcodeproj
+        run: |
+          if [ -f "project.yml" ]; then
+            WORKDIR="."
+          elif [ -f "AppCraftStudio/project.yml" ]; then
+            WORKDIR="AppCraftStudio"
+          else
+            echo "project.yml not found"
+            exit 1
+          fi
+          echo "WORKDIR=$WORKDIR" >> $GITHUB_ENV
+          command -v xcodegen >/dev/null 2>&1 || brew install --quiet xcodegen
+          xcodegen generate --spec "$WORKDIR/project.yml" --project "$WORKDIR"
 
       - name: Build Release App (Unsigned)
         run: |
           xcodebuild \
-            -project AppCraftStudio.xcodeproj \
+            -project "$WORKDIR/AppCraftStudio.xcodeproj" \
             -scheme AppCraftStudio \
             -configuration Release \
             -sdk iphoneos \
-            -derivedDataPath DerivedData \
+            -derivedDataPath "$WORKDIR/DerivedData" \
+            -parallelizeTargets \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
@@ -36,9 +51,10 @@ jobs:
       - name: Package IPA
         run: |
           mkdir -p build_ipa/Payload
-          cp -r DerivedData/Build/Products/Release-iphoneos/AppCraftStudio.app build_ipa/Payload/
-          cd build_ipa
-          zip -qr ../AppCraftStudio.ipa Payload
+          APP_PATH=$(find "$WORKDIR/DerivedData/Build/Products/Release-iphoneos" -name "AppCraftStudio.app" -maxdepth 1 | head -n 1)
+          test -n "$APP_PATH"
+          cp -r "$APP_PATH" build_ipa/Payload/
+          (cd build_ipa && zip -qr ../AppCraftStudio.ipa Payload)
 
       - name: Upload IPA Artifact
         uses: actions/upload-artifact@v4
